@@ -5,15 +5,15 @@ import { errorText } from '../../api/http.js';
 export function createNetlistPanel(root, { getCircuit, say }) {
   const text = root.querySelector('[data-role=text]');
   let timer = 0;
+  let sequence = 0;
 
   async function refresh() {
+    const mine = ++sequence;
     const circuit = getCircuit();
     if (!circuit.components.length) { text.textContent = '* The schematic is empty.'; return; }
-    try {
-      text.textContent = (await api.spice(circuit)).netlist;
-    } catch (e) {
-      text.textContent = `* ${errorText(e)}`;
-    }
+    let out;
+    try { out = (await api.spice(circuit)).netlist; } catch (e) { out = `* ${errorText(e)}`; }
+    if (mine === sequence) text.textContent = out;
   }
 
   root.querySelector('[data-role=copy]').addEventListener('click', () => {

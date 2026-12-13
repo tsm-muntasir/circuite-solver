@@ -5,13 +5,15 @@ import { Chart } from '../../charts/Chart.js';
 import { h, mount } from '../../utils/dom.js';
 import { download, toCsv } from '../../utils/files.js';
 import { SignalPanel } from '../SignalPanel.js';
+import { createRunGuard, STALE_NOTE } from './runGuard.js';
 
 const VOLTS = { fmt: (v) => formatSI(v, 'V'), label: 'Voltage' };
 const AMPS = { fmt: (v) => formatSI(v, 'A'), label: 'Current' };
 const compactSI = (v) => formatSI(v, '').replace(' ', '');
 
 /** DC sweep tab: sweep one source and plot nets or element currents. */
-export function createDcSweepPanel(root, { getCircuit }) {
+export function createDcSweepPanel(root, { getCircuit, getRevision }) {
+  const guard = createRunGuard(getRevision);
   const q = (role) => root.querySelector(`[data-role=${role}]`);
   const msg = q('msg');
   const chart = new Chart(q('chart'));
@@ -50,10 +52,14 @@ export function createDcSweepPanel(root, { getCircuit }) {
     if (!(points >= 2 && points <= 20000)) { msg.textContent = 'Points must be between 2 and 20000.'; return; }
     msg.textContent = 'Running…';
     const started = performance.now();
-    try { last = await api.simulate.dcSweep(getCircuit(), { sourceId, start, stop, points }); } catch (e) { msg.textContent = errorText(e); return; }
+    const ticket = guard.start();
+    let res;
+    try { res = await api.simulate.dcSweep(getCircuit(), { sourceId, start, stop, points }); } catch (e) { if (ticket.current()) msg.textContent = errorText(e); return; }
+    if (!ticket.current()) return;
+    last = res;
     signals.setup(last.meta, { currents: true });
     const bad = last.result.failedPoints;
-    msg.textContent = `${points} points in ${(performance.now() - started).toFixed(0)} ms.${bad ? ` ${bad} point(s) did not converge.` : ''}`;
+    msg.textContent = `${points} points in ${(performance.now() - started).toFixed(0)} ms.${bad ? ` ${bad} point(s) did not converge (shown as gaps).` : ''}${ticket.changed() ? STALE_NOTE : ''}`;
     draw();
   }
 

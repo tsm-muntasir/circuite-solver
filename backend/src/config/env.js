@@ -22,6 +22,9 @@ export function loadConfig(env = process.env, overrides = {}) {
     maxBodyBytes: int(env.MAX_BODY_BYTES, 2 * 1024 * 1024),
     rateLimitPerMinute: int(env.RATE_LIMIT_PER_MINUTE, 1200), // 0 disables
     serveFrontend: env.SERVE_FRONTEND !== 'false',
+    // Comma-separated host names the server answers to. Empty = loopback names when bound to loopback,
+    // any host otherwise. Blocks DNS-rebinding pages from reaching a localhost-only server.
+    allowedHosts: (env.ALLOWED_HOSTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
     ...overrides,
   };
 }

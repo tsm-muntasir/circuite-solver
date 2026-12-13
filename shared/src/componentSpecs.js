@@ -71,13 +71,21 @@ export const COMPONENT_SPECS = {
 /** Palette order. */
 export const CATEGORY_ORDER = ['Passive', 'Sources', 'Semiconductors', 'Active', 'Other'];
 
+/** True only for real part types (rejects inherited keys such as "constructor"). */
+export function isComponentType(type) {
+  return typeof type === 'string' && Object.hasOwn(COMPONENT_SPECS, type);
+}
+
+/** Part names: letters, digits and underscore, starting with a letter. Safe as SPICE tokens. */
+export const NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,23}$/;
+
 export function componentTypes() {
   return Object.keys(COMPONENT_SPECS);
 }
 
 /** Builds a new component with default property values. */
 export function createComponent(type, x, y, rot = 0, props = {}) {
-  const spec = COMPONENT_SPECS[type];
+  const spec = isComponentType(type) ? COMPONENT_SPECS[type] : null;
   if (!spec) throw new Error(`Unknown component type: ${type}`);
   const p = {};
   for (const pr of spec.props) p[pr.key] = pr.def;

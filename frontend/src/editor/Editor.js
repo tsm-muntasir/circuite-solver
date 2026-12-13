@@ -1,4 +1,6 @@
-import { COMPONENT_SPECS, createComponent } from '/shared/componentSpecs.js';
+import {
+  COMPONENT_SPECS, createComponent, isComponentType, NAME_PATTERN,
+} from '/shared/componentSpecs.js';
 import {
   GRID as G, terminalPoints, unrotateVec,
 } from '/shared/geometry.js';
@@ -106,9 +108,9 @@ export class Editor {
 
   nextName(type) {
     const prefix = COMPONENT_SPECS[type].prefix;
-    const used = new Set(this.circuit.components.map((c) => c.name));
+    const used = new Set(this.circuit.components.map((c) => String(c.name).toLowerCase()));
     let n = 1;
-    while (used.has(`${prefix}${n}`)) n += 1;
+    while (used.has(`${prefix}${n}`.toLowerCase())) n += 1;
     return `${prefix}${n}`;
   }
 
@@ -174,7 +176,7 @@ export class Editor {
   /** Replaces the whole circuit (new / open / example). Assigns fresh ids and unique names. */
   load(data, fit = true) {
     const components = (data.components || [])
-      .filter((c) => COMPONENT_SPECS[c.type])
+      .filter((c) => c && isComponentType(c.type))
       .map((c) => ({
         ...c,
         props: { ...createComponent(c.type, 0, 0).props, ...(c.props || {}) },
@@ -185,7 +187,14 @@ export class Editor {
       wires: (data.wires || []).map((w) => ({ id: this.newId('w'), x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 })),
       probes: (data.probes || []).map((p) => ({ id: this.newId('p'), x: p.x, y: p.y, label: p.label })),
     };
-    for (const c of this.circuit.components) if (!c.name) c.name = this.nextName(c.type);
+    // Keep valid, unique names (case-insensitive); give the rest fresh ones.
+    const taken = new Set();
+    const needName = [];
+    for (const c of this.circuit.components) {
+      const n = typeof c.name === 'string' ? c.name.trim() : '';
+      if (NAME_PATTERN.test(n) && !taken.has(n.toLowerCase())) { c.name = n; taken.add(n.toLowerCase()); } else needName.push(c);
+    }
+    for (const c of needName) { c.name = ''; c.name = this.nextName(c.type); }
     this.history.reset(JSON.stringify(this.serialize()));
     this.cancelInteractions();
     this.setSelection([]);
@@ -508,9 +517,24 @@ export class Editor {
   }
 
   /* ---------- keyboard ---------- */
-  onKey(e) {
+  /**
+   * Editor shortcuts apply only when the schematic is the context: not while typing, not inside
+   * the results dock or inspector, not while a dialog is open. Space and Enter on a focused
+   * button keep their normal meaning, and copy/select-all defer to any selected page text.
+   */
+  shortcutsApply(e) {
     const t = e.target;
-    if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
+    if (document.querySelector('dialog[open]')) return false;
+    if (t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return false;
+    if (t && t.closest && t.closest('#dock, #inspector')) return false;
+    if (t && /^(BUTTON|A|SUMMARY)$/.test(t.tagName) && (e.key === ' ' || e.key === 'Enter')) return false;
+    const sel = window.getSelection && window.getSelection();
+    if ((e.ctrlKey || e.metaKey) && /^[ca]$/i.test(e.key) && sel && !sel.isCollapsed) return false;
+    return true;
+  }
+
+  onKey(e) {
+    if (!this.shortcutsApply(e)) return;
     const k = e.key;
     if (e.code === 'Space') { this.space = true; this.updateCursor(); e.preventDefault(); return; }
     if (e.ctrlKey || e.metaKey) {

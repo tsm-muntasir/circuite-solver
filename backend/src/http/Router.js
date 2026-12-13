@@ -27,7 +27,9 @@ export class Router {
       let ok = true;
       for (let i = 0; i < parts.length && ok; i++) {
         const seg = r.segments[i];
-        if (seg.startsWith(':')) params[seg.slice(1)] = decodeURIComponent(parts[i]);
+        if (seg.startsWith(':')) {
+          try { params[seg.slice(1)] = decodeURIComponent(parts[i]); } catch { throw HttpError.badRequest('Malformed URL encoding'); }
+        }
         else if (seg !== parts[i]) ok = false;
       }
       if (!ok) continue;

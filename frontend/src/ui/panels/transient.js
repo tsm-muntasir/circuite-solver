@@ -4,13 +4,15 @@ import { errorText } from '../../api/http.js';
 import { Chart } from '../../charts/Chart.js';
 import { download, toCsv } from '../../utils/files.js';
 import { SignalPanel } from '../SignalPanel.js';
+import { createRunGuard, STALE_NOTE } from './runGuard.js';
 
 const VOLTS = { fmt: (v) => formatSI(v, 'V'), label: 'Voltage' };
 const AMPS = { fmt: (v) => formatSI(v, 'A'), label: 'Current' };
 const compactSI = (v) => formatSI(v, '').replace(' ', '');
 
 /** Transient tab: settings, run, signal list and time-domain plot. */
-export function createTransientPanel(root, { getCircuit }) {
+export function createTransientPanel(root, { getCircuit, getRevision }) {
+  const guard = createRunGuard(getRevision);
   const q = (role) => root.querySelector(`[data-role=${role}]`);
   const msg = q('msg');
   const chart = new Chart(q('chart'));
@@ -36,15 +38,19 @@ export function createTransientPanel(root, { getCircuit }) {
     msg.textContent = 'Running…';
     const started = performance.now();
     const circuit = getCircuit();
+    const ticket = guard.start();
+    let res;
     try {
-      last = await api.simulate.transient(circuit, {
+      res = await api.simulate.transient(circuit, {
         tstop, steps, method: q('method').value, uic: q('init').value === 'uic',
       });
-    } catch (e) { msg.textContent = errorText(e); return; }
+    } catch (e) { if (ticket.current()) msg.textContent = errorText(e); return; }
+    if (!ticket.current()) return;
+    last = res;
     signals.setup(last.meta, { currents: true });
     const freqs = circuit.components.filter((c) => c.props.freq > 0).map((c) => c.props.freq);
     const coarse = freqs.length && (tstop / steps) * Math.max(...freqs) > 0.05 ? ' Few points per period: increase Steps.' : '';
-    msg.textContent = `${steps} steps in ${(performance.now() - started).toFixed(0)} ms.${coarse}`;
+    msg.textContent = `${steps} steps in ${(performance.now() - started).toFixed(0)} ms.${coarse}${ticket.changed() ? STALE_NOTE : ''}`;
     draw();
   }
 

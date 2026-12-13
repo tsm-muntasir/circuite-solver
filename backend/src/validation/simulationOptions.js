@@ -9,13 +9,20 @@ export const SIM_LIMITS = Object.freeze({
   maxWork: 4e9,           // ~ N^3/3 flops summed over all solves
 });
 
+function asObject(o) {
+  if (o === undefined || o === null) return {};
+  if (typeof o !== 'object' || Array.isArray(o)) throw HttpError.badRequest('options must be an object');
+  return o;
+}
+
 function collect(fn) {
   const problems = [];
   fn((m) => problems.push(m));
   if (problems.length) throw HttpError.badRequest('Invalid simulation options', problems);
 }
 
-export function validateTransientOptions(o = {}) {
+export function validateTransientOptions(raw) {
+  const o = asObject(raw);
   const out = { tstop: o.tstop, steps: o.steps, method: o.method ?? 'trap', uic: o.uic ?? true };
   collect((fail) => {
     if (!isNum(out.tstop) || out.tstop <= 0 || out.tstop > 1e4) fail('tstop must be a number in (0, 10000] seconds');
@@ -26,7 +33,8 @@ export function validateTransientOptions(o = {}) {
   return out;
 }
 
-export function validateAcOptions(o = {}) {
+export function validateAcOptions(raw) {
+  const o = asObject(raw);
   const out = { start: o.start, stop: o.stop, pointsPerDecade: o.pointsPerDecade ?? 40 };
   collect((fail) => {
     if (!isNum(out.start) || out.start < 1e-3) fail('start must be a frequency of at least 0.001 Hz');
@@ -39,7 +47,8 @@ export function validateAcOptions(o = {}) {
   return out;
 }
 
-export function validateDcSweepOptions(o = {}) {
+export function validateDcSweepOptions(raw) {
+  const o = asObject(raw);
   const out = { sourceId: o.sourceId, start: o.start, stop: o.stop, points: o.points ?? 101 };
   collect((fail) => {
     if (typeof out.sourceId !== 'string' || !out.sourceId) fail('sourceId must be the id of a DC voltage or current source');

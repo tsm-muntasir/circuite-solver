@@ -8,6 +8,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export class CircuitRepository {
   constructor(dataDir) {
     this.dir = path.join(dataDir, 'circuits');
+    this.queues = new Map(); // id -> tail of that record's write chain
+  }
+
+  /** Runs fn after every earlier write to the same id has finished. */
+  serialize(id, fn) {
+    const prev = this.queues.get(id) || Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => {});
+    this.queues.set(id, tail);
+    tail.then(() => { if (this.queues.get(id) === tail) this.queues.delete(id); });
+    return run;
   }
 
   static isValidId(id) { return typeof id === 'string' && UUID.test(id); }
@@ -39,22 +50,27 @@ export class CircuitRepository {
     return record;
   }
 
-  async update(id, { name, circuit }) {
-    const existing = await this.get(id);
-    if (!existing) return null;
-    const record = { ...existing, name, circuit, updatedAt: new Date().toISOString() };
-    await this.write(record);
-    return record;
+  /** Last write wins; writes to one record are applied one at a time. */
+  update(id, { name, circuit }) {
+    return this.serialize(id, async () => {
+      const existing = await this.get(id);
+      if (!existing) return null;
+      const record = { ...existing, name, circuit, updatedAt: new Date().toISOString() };
+      await this.write(record);
+      return record;
+    });
   }
 
-  async remove(id) {
-    if (!CircuitRepository.isValidId(id)) return false;
-    try { await fs.unlink(this.fileFor(id)); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+  remove(id) {
+    if (!CircuitRepository.isValidId(id)) return Promise.resolve(false);
+    return this.serialize(id, async () => {
+      try { await fs.unlink(this.fileFor(id)); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+    });
   }
 
   async write(record) {
     await fs.mkdir(this.dir, { recursive: true });
-    const tmp = `${this.fileFor(record.id)}.${process.pid}.tmp`;
+    const tmp = `${this.fileFor(record.id)}.${process.pid}.${randomUUID()}.tmp`;
     await fs.writeFile(tmp, JSON.stringify(record, null, 2));
     await fs.rename(tmp, this.fileFor(record.id));
   }

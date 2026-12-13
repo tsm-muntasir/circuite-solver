@@ -61,8 +61,8 @@ export class Chart {
     for (const s of d.series) {
       const a = s.axis || 0;
       let lo = Infinity, hi = -Infinity;
-      for (let i = 0; i < n; i++) { const v = s.y[i]; if (isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
-      if (!isFinite(lo)) continue;
+      for (let i = 0; i < n; i++) { const v = s.y[i]; if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+      if (!Number.isFinite(lo)) continue;
       const r = ranges[a] || (ranges[a] = [Infinity, -Infinity]);
       r[0] = Math.min(r[0], lo); r[1] = Math.max(r[1], hi);
     }
@@ -115,7 +115,7 @@ export class Chart {
       };
       for (let i = 0; i < n; i++) {
         const v = s.y[i];
-        if (!isFinite(v)) { flush(); curPx = null; started = false; continue; }
+        if (!Number.isFinite(v)) { flush(); curPx = null; started = false; continue; }
         if (!dense) {
           const px = X(xs[i]), py = Y(v, a);
           if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
@@ -143,8 +143,8 @@ export class Chart {
       for (const s of d.series) {
         const fmt = (d.axes && d.axes[s.axis || 0] && d.axes[s.axis || 0].fmt) || ((v) => formatSI(v));
         const v = s.y[idx];
-        lines.push(`${s.name} = ${isFinite(v) ? fmt(v) : '–'}`);
-        if (isFinite(v)) { ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(cx, Y(v, s.axis || 0), 3.5, 0, Math.PI * 2); ctx.fill(); }
+        lines.push(`${s.name} = ${Number.isFinite(v) ? fmt(v) : '–'}`);
+        if (Number.isFinite(v)) { ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(cx, Y(v, s.axis || 0), 3.5, 0, Math.PI * 2); ctx.fill(); }
       }
       const shown = lines.slice(0, 9);
       const bw = Math.max(...shown.map(l => ctx.measureText(l).width)) + 14, bh = shown.length * 15 + 8;

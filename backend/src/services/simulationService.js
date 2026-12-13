@@ -83,9 +83,7 @@ export const simulationService = {
 
   acSweep(circuit, options) {
     const net = compile(circuit);
-    const freqs = options.frequencies
-      ? Float64Array.from(options.frequencies)
-      : logSpace(options.start, options.stop, options.pointsPerDecade);
+    const freqs = logSpace(options.start, options.stop, options.pointsPerDecade);
     guardWork(net, freqs.length * 4 + 60);
     const r = ensureOk(acSweep(net, freqs), net);
     const pair = (p) => ({ re: compactAll(p.re), im: compactAll(p.im) });

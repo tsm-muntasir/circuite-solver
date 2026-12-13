@@ -10,6 +10,7 @@ class Builder {
 
   add(type, name, x, y, rot = 0, props = {}) {
     const c = createComponent(type, x, y, rot, props);
+    c.id = `c${this.components.length + 1}`;
     c.name = name;
     this.components.push(c);
     return c;
@@ -27,7 +28,7 @@ class Builder {
   wire(...refs) {
     const pts = refs.map((r) => this.point(r));
     const seg = (p, q) => {
-      if (p.x !== q.x || p.y !== q.y) this.wires.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y });
+      if (p.x !== q.x || p.y !== q.y) this.wires.push({ id: `w${this.wires.length + 1}`, x1: p.x, y1: p.y, x2: q.x, y2: q.y });
     };
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1];
@@ -37,7 +38,7 @@ class Builder {
     }
   }
 
-  probe(x, y, label) { this.probes.push({ x, y, label }); }
+  probe(x, y, label) { this.probes.push({ id: `p${this.probes.length + 1}`, x, y, label }); }
 
   circuit() { return { components: this.components, wires: this.wires, probes: this.probes }; }
 }
@@ -111,18 +112,18 @@ const DEFINITIONS = [
     note: 'Gain = −R2/R1 = −10. Vin = 0.5 V DC gives −5 V out. Raise V1 above 1.5 V to see the output saturate at −15 V. Try a DC sweep of V1.',
     build(b) {
       b.add('vdc', 'V1', 2, 4, 1, { value: 0.5 });
-      b.add('resistor', 'R1', 4, 4, 0, { value: 1000 });
-      b.add('resistor', 'R2', 8, 2, 0, { value: 10000 });
-      b.add('opamp', 'U1', 12, 5, 0, { vsat: 15 });
+      b.add('resistor', 'R1', 6, 4, 0, { value: 1000 });
+      b.add('resistor', 'R2', 10, 0, 0, { value: 10000 });
+      b.add('opamp', 'U1', 16, 5, 0, { vsat: 15 });
       b.add('ground', 'GND1', 2, 8);
-      b.add('ground', 'GND2', 10, 6);
+      b.add('ground', 'GND2', 14, 6);
       b.wire(['V1', 0], ['R1', 0]);
       b.wire(['R1', 1], ['U1', 0]);
-      b.wire([8, 4], [8, 2]);
-      b.wire(['R2', 1], [18, 2], [18, 5], ['U1', 2]);
+      b.wire([10, 4], [10, 0]);
+      b.wire(['R2', 1], [22, 0], [22, 5], ['U1', 2]);
       b.wire(['U1', 1], ['GND2', 0]);
-      b.probe(18, 5, 'Vout');
-      b.probe(3, 4, 'Vin');
+      b.probe(21, 5, 'Vout');
+      b.probe(5, 4, 'Vin');
     },
   },
   {
@@ -162,9 +163,9 @@ const DEFINITIONS = [
       b.add('vdc', 'V1', 4, 8, 1, { value: 5 });
       b.add('resistor', 'R1', 10, 4, 1, { value: 1000 });
       b.add('resistor', 'R3', 10, 8, 1, { value: 2000 });
-      b.add('resistor', 'R2', 18, 4, 1, { value: 1000 });
-      b.add('resistor', 'R4', 18, 8, 1, { value: 2200 });
-      b.add('resistor', 'R5', 12, 8, 0, { value: 10000 });
+      b.add('resistor', 'R2', 22, 4, 1, { value: 1000 });
+      b.add('resistor', 'R4', 22, 8, 1, { value: 2200 });
+      b.add('resistor', 'R5', 14, 8, 0, { value: 10000 });
       b.add('ground', 'GND1', 4, 12);
       b.wire(['V1', 0], [4, 4], ['R1', 0]);
       b.wire(['R1', 0], ['R2', 0]);
@@ -173,7 +174,7 @@ const DEFINITIONS = [
       b.wire(['R3', 0], ['R5', 0]);
       b.wire(['R5', 1], ['R4', 0]);
       b.probe(10, 8, 'L');
-      b.probe(18, 8, 'R');
+      b.probe(22, 8, 'R');
     },
   },
 ];

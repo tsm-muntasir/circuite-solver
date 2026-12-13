@@ -2,7 +2,7 @@ import { GMIN, OPAMP_GAIN, SINGULAR_MESSAGE, TWO_PI, VSOURCE_TYPES } from '../co
 import { solveComplex } from '../linalg.js';
 import { diodeEval } from '../models/diode.js';
 import { acMagnitude } from '../models/sources.js';
-import { Simulator } from '../Simulator.js';
+import { resistanceOf, Simulator } from '../Simulator.js';
 
 /** Log-spaced frequency list from f1 to f2. */
 export function logSpace(f1, f2, perDecade) {
@@ -50,7 +50,7 @@ export function acSweep(net, freqs) {
       const k = el.k;
       const p = el.p;
       switch (el.type) {
-        case 'resistor': admittance(a, c, 1 / p.value); break;
+        case 'resistor': admittance(a, c, 1 / resistanceOf(el)); break;
         case 'switch': admittance(a, c, p.closed ? 1e3 : 1e-9); break;
         case 'capacitor': admittance(a, c, 0, w * p.value); break;
         case 'inductor': add(a, k, 1); add(c, k, -1); add(k, a, 1); add(k, c, -1); add(k, k, 0, -w * p.value); break;
@@ -84,7 +84,7 @@ export function acSweep(net, freqs) {
       let ir = 0;
       let ii = 0;
       switch (el.type) {
-        case 'resistor': ir = er / el.p.value; ii = ei / el.p.value; break;
+        case 'resistor': { const r = resistanceOf(el); ir = er / r; ii = ei / r; break; }
         case 'switch': { const g = el.p.closed ? 1e3 : 1e-9; ir = er * g; ii = ei * g; break; }
         case 'capacitor': { const wc = w * el.p.value; ir = -wc * ei; ii = wc * er; break; }
         case 'diode': case 'led': case 'zener': { const g = diodeG(el); ir = er * g; ii = ei * g; break; }

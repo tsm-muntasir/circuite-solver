@@ -12,4 +12,7 @@ export const VSOURCE_TYPES = new Set(['vdc', 'vac', 'vpulse']);
 
 export const SINGULAR_MESSAGE =
   'The circuit equations are singular. Look for a loop made only of voltage sources and inductors, ' +
-  'a shorted voltage source, or a node with no path to ground.';
+  'a shorted voltage source, or a diode connected straight across a voltage source with no series resistance.';
+
+/** Smallest resistance used anywhere in the solver (ohms). */
+export const MIN_RESISTANCE = 1e-9;

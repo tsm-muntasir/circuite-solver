@@ -1,5 +1,6 @@
 import { loadConfig } from './config/env.js';
 import { HttpError } from './http/HttpError.js';
+import { createHostCheck } from './http/hostCheck.js';
 import { createRateLimiter } from './http/rateLimit.js';
 import {
   readJsonBody, Reply, sendError, sendJson,
@@ -19,6 +20,7 @@ export function createApp(configOverrides = {}) {
   const circuitService = createCircuitService(new CircuitRepository(config.dataDir));
   const router = createRouter({ circuitService, simulationService });
   const allow = createRateLimiter(config.rateLimitPerMinute);
+  const hostAllowed = createHostCheck(config);
 
   async function handleApi(req, res, url) {
     if (!allow(req.socket.remoteAddress || 'unknown')) throw new HttpError(429, 'RATE_LIMITED', 'Too many requests. Try again shortly.');
@@ -51,6 +53,7 @@ export function createApp(configOverrides = {}) {
         console.log(`${req.method} ${req.url} ${res.statusCode} ${ms.toFixed(1)}ms`);
       });
       try {
+        if (!hostAllowed(req.headers.host)) throw new HttpError(403, 'HOST_NOT_ALLOWED', 'Unexpected Host header');
         const url = new URL(req.url, 'http://localhost');
         if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
         else await handleStatic(req, res, url);

@@ -6,13 +6,16 @@ import { h, mount } from '../../utils/dom.js';
 import { download, toCsv } from '../../utils/files.js';
 import { bodeMetrics, unwrapPhase } from '../../utils/response.js';
 import { SignalPanel } from '../SignalPanel.js';
+import { createRunGuard, STALE_NOTE } from './runGuard.js';
 
 const compactSI = (v) => formatSI(v, '').replace(' ', '');
 const angle = (re, im) => `${((Math.atan2(im, re) * 180) / Math.PI).toFixed(1)}°`;
 const th = (t, right) => h('th', { class: right ? 'r' : '' }, t);
 
 /** AC tab: Bode plots, -3 dB metrics and a phasor table at one frequency. */
-export function createAcPanel(root, { getCircuit }) {
+export function createAcPanel(root, { getCircuit, getRevision }) {
+  const sweepGuard = createRunGuard(getRevision);
+  const phasorGuard = createRunGuard(getRevision);
   const q = (role) => root.querySelector(`[data-role=${role}]`);
   const msg = q('msg');
   const magChart = new Chart(q('mag'));
@@ -74,10 +77,12 @@ export function createAcPanel(root, { getCircuit }) {
   async function phasors() {
     const f = parseSI(q('phasorFreq').value);
     if (!(f > 0)) { msg.textContent = 'Enter a frequency for the phasor table.'; return; }
+    const ticket = phasorGuard.start();
     let res;
     try {
       res = await api.simulate.ac(getCircuit(), { start: f, stop: f * 1.0001, pointsPerDecade: 2 });
-    } catch (e) { msg.textContent = errorText(e); return; }
+    } catch (e) { if (ticket.current()) msg.textContent = errorText(e); return; }
+    if (!ticket.current()) return;
     const { meta, result } = res;
     const netRows = meta.nets.slice(1).map((n) => {
       const p = meta.probes.find((x) => x.net === n.index);
@@ -98,7 +103,7 @@ export function createAcPanel(root, { getCircuit }) {
     mount(q('phasors'),
       h('thead', {}, h('tr', {}, th('Net'), th('|V| peak', true), th('∠V', true))), h('tbody', {}, ...netRows),
       h('thead', {}, h('tr', {}, th('Part'), th('|I| peak', true), th('∠I', true), th('P avg', true))), h('tbody', {}, ...partRows));
-    msg.textContent = `Phasors at ${formatSI(f, 'Hz')} (peak values; angles relative to the source phase).`;
+    msg.textContent = `Phasors at ${formatSI(f, 'Hz')} (peak values; angles relative to the source phase).${ticket.changed() ? STALE_NOTE : ''}`;
   }
 
   async function run() {
@@ -108,13 +113,18 @@ export function createAcPanel(root, { getCircuit }) {
     if (!(start > 0 && stop > start)) { msg.textContent = 'Need 0 < start < stop.'; return; }
     msg.textContent = 'Running…';
     const started = performance.now();
+    const ticket = sweepGuard.start();
+    let res;
     try {
-      last = await api.simulate.ac(getCircuit(), { start, stop, pointsPerDecade });
-    } catch (e) { msg.textContent = errorText(e); return; }
+      res = await api.simulate.ac(getCircuit(), { start, stop, pointsPerDecade });
+    } catch (e) { if (ticket.current()) msg.textContent = errorText(e); return; }
+    if (!ticket.current()) return;
+    last = res;
     signals.setup(last.meta, { currents: false });
     const elapsed = (performance.now() - started).toFixed(0);
     draw();
     await phasors();
+    if (!ticket.current()) return;
     msg.textContent = `${last.result.frequencies.length} frequencies in ${elapsed} ms. ${msg.textContent}`;
   }
 
@@ -133,6 +143,7 @@ export function createAcPanel(root, { getCircuit }) {
 
   return {
     run,
+    phasors,
     redraw: () => { magChart.draw(); phaseChart.draw(); },
     applyHints(hints) {
       q('start').value = compactSI(hints.acStart);

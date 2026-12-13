@@ -1,3 +1,4 @@
+import { COMPONENT_SPECS } from '/shared/componentSpecs.js';
 import { formatSI } from '/shared/units.js';
 import { api } from '../api/client.js';
 import { ApiError, errorText } from '../api/http.js';
@@ -30,6 +31,7 @@ export class App {
     this.serverName = '';
     this.activeTab = 'op';
     this.sequence = 0;
+    this.revision = 0;           // bumped on every edit; panels use it to flag stale runs
     this.abort = null;
     this.timers = { refresh: 0, save: 0 };
 
@@ -45,6 +47,7 @@ export class App {
     });
 
     const getCircuit = () => this.editor.circuit;
+    const getRevision = () => this.revision;
     const say = (t) => this.say(t);
     this.palette = createPalette($('#palette'), this.editor);
     this.inspector = createInspector($('#inspector'), {
@@ -54,9 +57,9 @@ export class App {
       getOperatingPoint: () => this.operatingPointById(),
     });
     this.opPanel = createOperatingPointPanel($('#tab-op'));
-    this.transient = createTransientPanel($('#tab-tran'), { getCircuit });
-    this.ac = createAcPanel($('#tab-ac'), { getCircuit });
-    this.dc = createDcSweepPanel($('#tab-dc'), { getCircuit });
+    this.transient = createTransientPanel($('#tab-tran'), { getCircuit, getRevision });
+    this.ac = createAcPanel($('#tab-ac'), { getCircuit, getRevision });
+    this.dc = createDcSweepPanel($('#tab-dc'), { getCircuit, getRevision });
     this.netlist = createNetlistPanel($('#tab-net'), { getCircuit, say });
     this.library = createLibrary($('#library'), {
       onOpen: (record) => this.openServerRecord(record),
@@ -140,11 +143,12 @@ export class App {
       wire: 'Wire tool: click to start, click to add points. Double-click or Esc to finish.',
       probe: 'Probe tool: click on a wire or pin to add or remove a probe.',
     };
-    this.say(tool === 'place' ? `Placing a part. Click to place, R to rotate, Esc to stop.` : hints[tool] || '');
+    this.say(tool === 'place' ? `Placing ${COMPONENT_SPECS[type].label}. Click to place, R to rotate, Esc to stop.` : hints[tool] || '');
   }
 
   /* ---------- reacting to edits ---------- */
   onCircuitChanged(label) {
+    this.revision += 1;
     this.updateUndoButtons();
     this.dc.syncSources({ resetRange: label === 'load' });
     if (label !== 'load') [this.transient, this.ac, this.dc].forEach((p) => p.markStale());
@@ -201,6 +205,9 @@ export class App {
       this.clearSolution();
       if (e instanceof ApiError && e.code === 'CIRCUIT_INVALID') {
         this.diagnostics = { errors: e.details.errors, warnings: e.details.warnings };
+        this.opPanel.message(`Cannot solve: ${e.message}`, 'bad');
+      } else if (e instanceof ApiError && e.code === 'BAD_REQUEST' && Array.isArray(e.details)) {
+        this.diagnostics = { errors: e.details, warnings: [] };
         this.opPanel.message(`Cannot solve: ${e.message}`, 'bad');
       } else if (e instanceof ApiError && e.code === 'SIMULATION_FAILED') {
         this.diagnostics = { errors: [], warnings: (e.details && e.details.warnings) || [] };
@@ -293,8 +300,9 @@ export class App {
   bindPanelShortcuts() {
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || !e.target.matches || !e.target.matches('.controls input')) return;
-      const run = { 'tab-tran': this.transient, 'tab-ac': this.ac, 'tab-dc': this.dc }[e.target.closest('.panel').id];
-      if (run) run.run();
+      if (e.target.dataset.role === 'phasorFreq') { this.ac.phasors(); return; }
+      const panel = { 'tab-tran': this.transient, 'tab-ac': this.ac, 'tab-dc': this.dc }[e.target.closest('.panel').id];
+      if (panel) panel.run();
     });
   }
 
@@ -354,9 +362,16 @@ export class App {
     }
     try {
       const circuit = this.editor.serialize();
-      const record = this.serverId
-        ? await api.circuits.update(this.serverId, name, circuit)
-        : await api.circuits.create(name, circuit);
+      let record;
+      try {
+        record = this.serverId
+          ? await api.circuits.update(this.serverId, name, circuit)
+          : await api.circuits.create(name, circuit);
+      } catch (e) {
+        // Someone deleted the stored copy: save as a new record instead of failing forever.
+        if (!(e instanceof ApiError && e.status === 404 && this.serverId)) throw e;
+        record = await api.circuits.create(name, circuit);
+      }
       this.serverId = record.id;
       this.serverName = record.name;
       this.say(`Saved "${record.name}" to the server.`);

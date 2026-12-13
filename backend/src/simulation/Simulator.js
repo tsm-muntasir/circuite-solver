@@ -1,5 +1,5 @@
 import {
-  BRANCH_TYPES, DIODE_TYPES, GMIN, OPAMP_GAIN, SINGULAR_MESSAGE,
+  BRANCH_TYPES, DIODE_TYPES, GMIN, MIN_RESISTANCE, OPAMP_GAIN, SINGULAR_MESSAGE,
 } from './constants.js';
 import { solveLinear } from './linalg.js';
 import { createDiodeModel, diodeEval, limitDiode } from './models/diode.js';
@@ -7,6 +7,28 @@ import { sourceValue } from './models/sources.js';
 
 const MAX_NEWTON_ITERATIONS = 200;
 const MAX_OPAMP_PASSES = 30;
+const MAX_ENUMERATED_OPAMPS = 4; // 3^4 = 81 state combinations
+
+export const resistanceOf = (el) => Math.max(el.p.value, MIN_RESISTANCE);
+
+/** Types that carry DC current between their first two pins. Capacitors and current sources do not. */
+const DC_CONDUCTORS = new Set(['resistor', 'inductor', 'vdc', 'vac', 'vpulse', 'diode', 'led', 'zener']);
+
+/**
+ * Finds a non-zero current source with no DC return path (for example one that only charges a
+ * capacitor). The DC equations then have no finite solution. Returns the source name or null.
+ */
+function findUndrainedCurrentSource(net) {
+  const parent = Array.from({ length: net.nodeCount }, (_, i) => i);
+  const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  const join = (a, b) => { parent[find(a)] = find(b); };
+  for (const el of net.elements) {
+    if (DC_CONDUCTORS.has(el.type) || (el.type === 'switch' && el.p.closed)) join(el.nodes[0], el.nodes[1]);
+    if (el.type === 'opamp') join(el.nodes[2], 0); // output is driven against ground
+  }
+  const src = net.elements.find((el) => el.type === 'idc' && el.p.value !== 0 && find(el.nodes[0]) !== find(el.nodes[1]));
+  return src ? src.name : null;
+}
 
 /**
  * Modified Nodal Analysis engine for DC and transient solves.
@@ -36,6 +58,7 @@ export class Simulator {
     this.curT = null;
     this.error = null;
     this.limited = false;
+    this.undrainedSource = findUndrainedCurrentSource(net);
   }
 
   sourceAt(el, t) {
@@ -61,7 +84,7 @@ export class Simulator {
       const k = el.k;
       const p = el.p;
       switch (el.type) {
-        case 'resistor': conductance(a, c, 1 / Math.max(p.value, 1e-9)); break;
+        case 'resistor': conductance(a, c, 1 / resistanceOf(el)); break;
         case 'switch': conductance(a, c, p.closed ? 1e3 : 1e-9); break;
         case 'capacitor':
           if (tran) {
@@ -127,30 +150,66 @@ export class Simulator {
     return false;
   }
 
+  /**
+   * Desired state of one op-amp for the current solution: 0 = linear, ±1 = on a rail.
+   * Linear is valid while |out| <= vsat. A rail is valid while the open-loop output
+   * A·(v+ − v−) still points past that rail.
+   */
+  opampTarget(el) {
+    const volt = (n) => (n >= 0 ? this.x[n] : 0);
+    const [m, p, out] = el.ni;
+    const vsat = el.p.vsat;
+    if (el.sat === 0) return Math.abs(volt(out)) > vsat * (1 + 1e-9) ? Math.sign(volt(out)) : 0;
+    const linear = OPAMP_GAIN * (volt(p) - volt(m));
+    if (el.sat * linear >= vsat) return el.sat;
+    return Math.abs(linear) >= vsat ? Math.sign(linear) : 0;
+  }
+
   /** One operating point: Newton for diodes, outer loop for op-amp saturation states. */
   solvePoint(o) {
     this.error = null;
+    if (!this.opamps.length) return this.newton(o);
     for (let pass = 0; pass < MAX_OPAMP_PASSES; pass++) {
       if (!this.newton(o)) return false;
       let changed = false;
-      const volt = (n) => (n >= 0 ? this.x[n] : 0);
       for (const el of this.opamps) {
-        const [m, p, out] = el.ni;
-        const linear = OPAMP_GAIN * (volt(p) - volt(m));
-        if (el.sat === 0) {
-          if (Math.abs(volt(out)) > el.p.vsat * (1 + 1e-9)) { el.sat = Math.sign(volt(out)); changed = true; }
-        } else if (el.sat * linear < el.p.vsat) {
-          el.sat = 0; changed = true;
-        }
+        const target = this.opampTarget(el);
+        if (target !== el.sat) { el.sat = target; changed = true; }
       }
       if (!changed) return true;
     }
-    return true;
+    return this.enumerateOpampStates(o);
+  }
+
+  /** Fallback when the state loop cycles: try every combination, fewest saturated first. */
+  enumerateOpampStates(o) {
+    const k = this.opamps.length;
+    if (k <= MAX_ENUMERATED_OPAMPS) {
+      const combos = [];
+      for (let code = 0; code < 3 ** k; code++) {
+        const states = [];
+        for (let i = 0, c = code; i < k; i++, c = Math.floor(c / 3)) states.push([0, 1, -1][c % 3]);
+        combos.push(states);
+      }
+      combos.sort((a, b) => a.filter(Boolean).length - b.filter(Boolean).length);
+      for (const states of combos) {
+        this.opamps.forEach((el, i) => { el.sat = states[i]; });
+        if (!this.newton(o)) continue;
+        if (this.opamps.every((el) => this.opampTarget(el) === el.sat)) { this.error = null; return true; }
+      }
+    }
+    this.error = 'The op-amp outputs did not settle into a consistent state (check the feedback polarity).';
+    return false;
   }
 
   /** DC solve with source stepping as a fallback for hard diode circuits. */
   solveDC(override = null) {
     this.override = override;
+    if (this.undrainedSource) {
+      this.error = `No DC solution: current source ${this.undrainedSource} has no DC return path (for example it only charges a capacitor). `
+        + 'Add a resistor to ground, or run a transient analysis starting from initial values.';
+      return false;
+    }
     const o = { mode: 'dc', t: null, h: 0, trap: false };
     this.scale = 1;
     if (this.solvePoint(o)) return this.checkBounded();
@@ -192,7 +251,7 @@ export class Simulator {
       let v = volt(a) - volt(c);
       let i = 0;
       switch (el.type) {
-        case 'resistor': i = v / el.p.value; break;
+        case 'resistor': i = v / resistanceOf(el); break;
         case 'switch': i = v * (el.p.closed ? 1e3 : 1e-9); break;
         case 'capacitor': i = el.Gc * v - el.Ieq; break;
         case 'inductor': case 'vdc': case 'vac': case 'vpulse': i = x[el.k]; break;
