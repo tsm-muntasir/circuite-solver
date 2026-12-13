@@ -1,0 +1,12 @@
+{
+  "name": "@circuit-solver/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Part specifications, geometry and unit helpers shared by frontend and backend",
+  "exports": {
+    "./units": "./src/units.js",
+    "./geometry": "./src/geometry.js",
+    "./componentSpecs": "./src/componentSpecs.js"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "circuit-solver",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EEE circuit solver: schematic editor (frontend) and simulation API (backend)",
+  "type": "module",
+  "workspaces": ["shared", "backend", "frontend"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "npm run start --workspace backend",
+    "dev": "npm run dev --workspace backend",
+    "test": "npm run test --workspaces --if-present"
+  }
+}
