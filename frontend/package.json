@@ -1,0 +1,7 @@
+{
+  "name": "@circuit-solver/frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Schematic editor and results UI (native ES modules, served by the backend)"
+}

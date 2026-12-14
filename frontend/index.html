@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EEE Circuit Solver</title>
+  <link rel="stylesheet" href="/src/styles/main.css">
+  <script type="module" src="/src/main.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">EEE</span> Circuit Solver</div>
+  <div class="group">
+    <button id="btnNew" title="New circuit">New</button>
+    <button id="btnOpen" title="Open a circuit saved on the server">Open</button>
+    <button id="btnSave" title="Save to the server (Ctrl+S)">Save</button>
+    <button id="btnExport" title="Download the circuit as a .json file">Export</button>
+    <button id="btnPng" title="Export the schematic as a PNG image">PNG</button>
+  </div>
+  <div class="group">
+    <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
+  </div>
+  <select id="examples" title="Load an example circuit"><option value="">Examples…</option></select>
+  <span class="spacer"></span>
+  <label class="check"><input type="checkbox" id="chkAuto" checked> Auto-solve</label>
+  <button id="btnSolve" class="primary" title="Solve the DC operating point">Solve</button>
+</header>
+
+<div class="layout">
+  <aside id="palette"></aside>
+
+  <section class="center">
+    <div id="canvasWrap">
+      <canvas id="board" tabindex="0"></canvas>
+      <div id="toolbar">
+        <button data-tool="select" class="active" title="Select / move (V)">Select</button>
+        <button data-tool="wire" title="Draw wires (W)">Wire</button>
+        <button data-tool="probe" title="Place probes (P)">Probe</button>
+        <span class="sep"></span>
+        <button id="btnRotate" title="Rotate (R)">Rotate</button>
+        <button id="btnDelete" title="Delete (Del)">Delete</button>
+        <span class="sep"></span>
+        <button id="btnZoomOut" title="Zoom out (-)">-</button>
+        <span id="zoomLabel">100%</span>
+        <button id="btnZoomIn" title="Zoom in (+)">+</button>
+        <button id="btnFit" title="Fit to view (F)">Fit</button>
+        <span class="sep"></span>
+        <label class="check"><input type="checkbox" id="chkValues" checked> Values</label>
+        <label class="check"><input type="checkbox" id="chkGrid" checked> Grid</label>
+      </div>
+      <div id="banner" hidden></div>
+    </div>
+
+    <div id="splitter" title="Drag to resize"></div>
+
+    <div id="dock">
+      <nav class="tabs">
+        <button data-tab="op" class="active">Operating Point</button>
+        <button data-tab="tran">Transient</button>
+        <button data-tab="ac">AC Sweep</button>
+        <button data-tab="dc">DC Sweep</button>
+        <button data-tab="net">Netlist</button>
+        <button data-tab="help">Help</button>
+      </nav>
+
+      <div class="panel active" id="tab-op">
+        <div class="summary muted" data-role="summary">Waiting for the first solve…</div>
+        <div class="tables">
+          <div class="tbl-wrap"><table data-role="nodes"></table></div>
+          <div class="tbl-wrap wide"><table data-role="parts"></table></div>
+        </div>
+      </div>
+
+      <div class="panel" id="tab-tran">
+        <div class="controls">
+          <label>Stop time <input data-role="stop" value="10m" size="7"></label>
+          <label>Steps <input data-role="steps" value="2000" size="6"></label>
+          <label>Method <select data-role="method"><option value="trap">Trapezoidal</option><option value="be">Backward Euler</option></select></label>
+          <label>Initial state <select data-role="init"><option value="uic">Capacitors/inductors start at their initial values</option><option value="op">Start from DC operating point</option></select></label>
+          <button data-role="auto" title="Suggest a stop time from the circuit">Auto range</button>
+          <button data-role="run" class="primary">Run</button>
+          <button data-role="csv">CSV</button>
+          <span class="muted" data-role="msg"></span>
+        </div>
+        <div class="plot-area">
+          <div class="signals" data-role="signals"></div>
+          <div class="chart-box"><canvas data-role="chart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="panel" id="tab-ac">
+        <div class="controls">
+          <label>Start <input data-role="start" value="10" size="6"></label>
+          <label>Stop <input data-role="stop" value="100k" size="6"></label>
+          <label>Points/decade <input data-role="ppd" value="40" size="4"></label>
+          <label>Magnitude <select data-role="scale"><option value="db">dB</option><option value="lin">Linear</option></select></label>
+          <label class="check"><input type="checkbox" data-role="normalize" checked> Normalize to source</label>
+          <button data-role="run" class="primary">Run</button>
+          <button data-role="csv">CSV</button>
+          <span class="muted" data-role="msg"></span>
+        </div>
+        <div class="plot-area">
+          <div class="signals" data-role="signals"></div>
+          <div class="chart-col">
+            <div class="chart-box"><canvas data-role="mag"></canvas></div>
+            <div class="chart-box"><canvas data-role="phase"></canvas></div>
+          </div>
+          <div class="side-info">
+            <div class="metrics" data-role="metrics"></div>
+            <div class="controls small">
+              <label>Phasors at f <input data-role="phasorFreq" value="" size="7" placeholder="Hz"></label>
+              <button data-role="phasorRun">Compute</button>
+            </div>
+            <div class="tbl-wrap"><table data-role="phasors"></table></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="tab-dc">
+        <div class="controls">
+          <label>Source <select data-role="source"></select></label>
+          <label>Start <input data-role="start" value="0" size="6"></label>
+          <label>Stop <input data-role="stop" value="10" size="6"></label>
+          <label>Points <input data-role="points" value="101" size="5"></label>
+          <button data-role="run" class="primary">Run</button>
+          <button data-role="csv">CSV</button>
+          <span class="muted" data-role="msg"></span>
+        </div>
+        <div class="plot-area">
+          <div class="signals" data-role="signals"></div>
+          <div class="chart-box"><canvas data-role="chart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="panel" id="tab-net">
+        <div class="controls"><button data-role="copy">Copy</button><span class="muted">SPICE-style netlist of the current schematic, generated by the backend (works in ngspice / LTspice).</span></div>
+        <pre data-role="text"></pre>
+      </div>
+
+      <div class="panel help" id="tab-help">
+        <div class="help-grid">
+          <div>
+            <h4>Building a circuit</h4>
+            <ol>
+              <li>Click a part in the left palette, then click on the canvas to place it. <kbd>R</kbd> rotates before placing, <kbd>Esc</kbd> stops.</li>
+              <li>Drag from a part's pin (orange circle) to draw a wire, or use the Wire tool (<kbd>W</kbd>) and click to lay points. Wires end when they reach a pin or another wire.</li>
+              <li>Add a <b>Ground</b>. Every circuit needs one.</li>
+              <li>Select a part to edit its value in the right panel. Values accept SI suffixes: <code>4.7k</code>, <code>10u</code>, <code>2.2meg</code>.</li>
+              <li>Press <b>Solve</b>, or leave Auto-solve on.</li>
+            </ol>
+            <p>Wires that meet or cross at a grid point are connected. Pin-to-pin contact also connects.</p>
+          </div>
+          <div>
+            <h4>Shortcuts</h4>
+            <table class="keys">
+              <tr><td><kbd>V</kbd> <kbd>W</kbd> <kbd>P</kbd></td><td>Select, Wire, Probe tools</td></tr>
+              <tr><td><kbd>R</kbd></td><td>Rotate selection or the part being placed</td></tr>
+              <tr><td><kbd>Del</kbd></td><td>Delete selection</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></td><td>Undo / redo</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> <kbd>V</kbd> <kbd>D</kbd></td><td>Copy, paste, duplicate</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save to the server</td></tr>
+              <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select all</td></tr>
+              <tr><td>Arrows</td><td>Nudge selection one grid step</td></tr>
+              <tr><td>Wheel / <kbd>Space</kbd>+drag</td><td>Zoom / pan (right or middle mouse drag also pans)</td></tr>
+              <tr><td><kbd>F</kbd></td><td>Fit circuit to view</td></tr>
+              <tr><td>Double-click</td><td>Toggle a switch</td></tr>
+            </table>
+          </div>
+          <div>
+            <h4>Analyses and conventions</h4>
+            <ul>
+              <li><b>Operating point:</b> DC solution (capacitors open, inductors shorted).</li>
+              <li><b>Transient:</b> time response of probes (or the first nets) and part currents.</li>
+              <li><b>AC sweep:</b> Bode plot, −3 dB points and phasor tables. Needs an AC source, or an AC magnitude on a DC/pulse source.</li>
+              <li><b>DC sweep:</b> sweep one source and plot any node or current.</li>
+              <li>Part current is positive from pin 1 to pin 2 (for sources: into the + pin). Power is shown as absorbed, so sources that deliver power show negative.</li>
+              <li>All analyses run on the backend API. Diodes use the Shockley equation, op-amps are ideal with output rails.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside id="inspector"></aside>
+</div>
+
+<footer id="status"><span id="stCoord">x: 0, y: 0</span><span id="stMsg"></span></footer>
+
+<dialog id="library">
+  <h3>Open a circuit</h3>
+  <div data-role="list" class="lib-list"></div>
+  <div class="btn-row">
+    <button id="btnOpenFile">Open a .json file…</button>
+    <span class="spacer"></span>
+    <button data-role="close">Close</button>
+  </div>
+</dialog>
+<input type="file" id="fileInput" accept=".json,application/json" hidden>
+</body>
+</html>
